@@ -1,5 +1,5 @@
 // Uses the site the way a visitor does, in a headless browser, and photographs every state at a phone's and two laptops' sizes, light and dark.
-// node tools/check-site-in-browser.ts <address of the running Worker> <folder for the photographs> [only photographs whose names contain this, or "journeys" for none]
+// node tools/check-site-in-browser.ts <address of the preview server> <folder for the photographs> [only photographs whose names contain this, or "journeys" for none]
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { mkdir, writeFile } from 'node:fs/promises';
 
@@ -207,7 +207,8 @@ const price = async (page: Page, role: string) => (await page.locator(`.column-$
 async function journeyByMouse(): Promise<void> {
   const context = await laptopContext();
   const page = await openPage(context, '/', 'NL');
-  check('the visitor’s country comes from /api/whereami', (await answerText(page)).includes('Netherlands') && (await price(page, 'visitor')) === '$1,633', await answerText(page));
+  const firstPrice = await price(page, 'visitor');
+  check('the visitor’s country comes from /api/whereami', (await answerText(page)).includes('Netherlands') && /^\$[\d,]+$/.test(firstPrice) && (await answerText(page)).includes('€1,479'), await answerText(page));
   check('the address carries the visitor’s place', page.url().includes('me=NL'), page.url());
 
   await page.getByRole('combobox', { name: 'Product' }).click();
@@ -219,6 +220,7 @@ async function journeyByMouse(): Promise<void> {
 
   await page.getByRole('combobox', { name: 'Prices in' }).click();
   await page.getByRole('option', { name: /^Euros/ }).click();
+  await page.waitForURL(/in=EUR/);
   check('switching currency shows euros first', /^€[\d,]+$/.test(await price(page, 'visitor')) && page.url().includes('in=EUR'), await price(page, 'visitor'));
 
   await page.getByRole('button', { name: 'Compare with a place' }).click();
@@ -254,7 +256,7 @@ async function journeyByMouse(): Promise<void> {
   await page.goBack(); await settled(page);
   check('Back returns to US dollars', !page.url().includes('in=EUR') && (await price(page, 'visitor')).startsWith('$'), page.url());
   await page.goBack(); await page.goBack(); await settled(page);
-  check('Back returns to the first product', page.url().includes('/iphone-18-pro/') && (await price(page, 'visitor')) === '$1,633', page.url());
+  check('Back returns to the first product', page.url().includes('/iphone-18-pro/') && (await price(page, 'visitor')) === firstPrice, page.url());
   await page.goForward(); await settled(page);
   check('Forward returns to iPad Pro', page.url().includes('/ipad-pro/') && (await page.getByRole('combobox', { name: 'Product' }).innerText()).includes('iPad Pro'), page.url());
 
@@ -265,7 +267,7 @@ async function journeyByMouse(): Promise<void> {
   const shareAddress = `${siteAddress}/iphone-18-pro/6.3in-256gb?me=NL&vs=JP&in=EUR`;
   const postLink = async () => new URL((await page.locator('#post-on-twitter').getAttribute('href'))!);
   check('the post links to this exact comparison', (await postLink()).searchParams.get('url') === shareAddress, (await postLink()).searchParams.get('url') ?? '');
-  check('the picture in the dialog is the Worker’s card', await page.locator('.share-card').evaluate(async (image: HTMLImageElement) => { await image.decode(); return image.naturalWidth === 1600; }));
+  check('the picture in the dialog is the server’s card', await page.locator('.share-card').evaluate(async (image: HTMLImageElement) => { await image.decode(); return image.naturalWidth === 1600; }));
   await page.getByRole('button', { name: 'Copy link' }).click();
   check('Copy link puts the link on the clipboard', await page.evaluate(() => navigator.clipboard.readText()) === shareAddress);
   await page.getByRole('button', { name: 'Copy picture' }).click();
@@ -415,7 +417,7 @@ async function journeysAboutPlace(): Promise<void> {
   page = await openPage(withoutLocation, '/iphone-18-pro/6.3in-256gb?me=NL', 'DE');
   await settled(page);
   check('a shared link opened in another country shows what was shared', page.url().includes('me=NL') && !page.url().includes('DE') && (await answerText(page)).includes('Shared place')
-    && (await price(page, 'visitor')) === '$1,633' && !/\byou\b/i.test(await answerText(page)), `${page.url()} ${await answerText(page)}`);
+    && (await answerText(page)).includes('€1,479') && !/\byou\b/i.test(await answerText(page)), `${page.url()} ${await answerText(page)}`);
   await page.getByRole('button', { name: 'See the price in Germany' }).click();
   check('one action shows the opener’s own price beside the shared place', page.url().includes('me=DE') && page.url().includes('vs=NL') && (await page.locator('.column-visitor').innerText()).startsWith('You')
     && (await page.locator('.column-compared').innerText()).includes('Netherlands'), page.url());
