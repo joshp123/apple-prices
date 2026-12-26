@@ -2,7 +2,8 @@ syntax = "proto3";
 
 package apple_prices.v1;
 
-// One weekly snapshot of what Apple charges in each of its own online stores.
+// What Apple charges in each of its own online stores. The private snapshot holds the exchange rates; the public one, which the site
+// gives browsers and downloads, holds every price converted with them instead (src/public-prices.ts).
 message PriceSnapshot {
   int64 fetched_at_unix_seconds = 1;
   repeated Product products = 2;
@@ -10,6 +11,9 @@ message PriceSnapshot {
   repeated SalesTaxRegion sales_tax_regions = 4;
   ExchangeRates exchange_rates = 5;
   repeated RecyclingFee recycling_fees = 6;
+  // Public snapshot only: the currency its amounts are converted to beside US dollars, and every currency that can be asked for.
+  string display_currency_code = 7;
+  repeated string available_display_currency_codes = 8;
 }
 
 enum ProductCategory {
@@ -131,6 +135,13 @@ message ShelfPrice {
   string source_page_url = 4;
   // One of Apple's part numbers for this configuration in this store.
   string apple_part_number = 5;
+  // Public snapshot only.
+  ConvertedAmount converted_price = 6;
+}
+
+message ConvertedAmount {
+  int64 us_dollars_in_hundredths = 1;
+  int64 display_currency_in_hundredths = 2;
 }
 
 message SalesTaxRegion {
@@ -157,12 +168,15 @@ message RecyclingFeeAmount {
   string product_id = 1;
   string configuration_id = 2;
   int64 fee_in_hundredths = 3;
+  // Public snapshot only.
+  ConvertedAmount converted_fee = 4;
 }
 
 message ExchangeRates {
   string source_name = 1;
   string source_url = 2;
   int64 published_at_unix_seconds = 3;
+  // Private snapshot only: the source does not allow its rates to be passed on.
   repeated CurrencyRate rates = 4;
 }
 

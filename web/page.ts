@@ -1,10 +1,10 @@
-// The page: reads the address, loads the snapshot and the map, draws every part, and redraws when the visitor chooses something.
+// The page: reads the address, loads the prices in its currency and the map, draws every part, and redraws when the visitor chooses something.
 import { fromBinary } from '@bufbuild/protobuf';
 import type { UiPopoverElement } from '@ui-sdk/web';
 import { PriceSnapshotSchema, type PriceSnapshot } from '../src/generated/apple_prices/v1/price_snapshot_pb.js';
 import { countryCodeOf, isKnownPlaceCode, placeCodeForCountryCode, placeName, placeNameAfterIn } from '../src/places.ts';
 import { canCompareWith, priceComparison, type PriceComparison } from '../src/price-comparison.ts';
-import { postPicturePath, selectionFromShareLink, shareLinkPath } from '../src/share-link.ts';
+import { displayCurrencyCodeFromShareLink, postPicturePath, publicPricesPath, selectionFromShareLink, shareLinkPath } from '../src/share-link.ts';
 import { specLine } from '../src/spec-words.ts';
 import { answerHtml, drawAnswer, placeListHtml, placePicker, type PlacePickerPurpose } from './answer.ts';
 import { isPhoneWidth, roleWordingOnPage, type PageState, type PageView } from './page-view.ts';
@@ -12,12 +12,14 @@ import { placePopUpHtml, popUpsHtml, shareDialogHtml, shareLink } from './pop-up
 import { createPriceMap, mapAreas, type PriceMap } from './price-map.ts';
 import { currencyWords, drawProductBar, productBarHtml } from './product-bar.ts';
 
-// Filled in by hosting/build.mjs: addresses that change when the file does.
+// Filled in by hosting/build.mjs.
 declare const PRICE_SNAPSHOT_PATH: string;
 declare const MAP_PLACES_PATH: string;
 
 const element = <E extends HTMLElement>(selector: string) => document.querySelector<E>(selector)!;
 const bar = element('#bar'), answer = element('#answer'), mapBox = element('#map'), popUps = element('#pop-ups');
+// Every flag is in one stylesheet, which loads beside the page without holding it back.
+element<HTMLLinkElement>('#flag-pictures').media = 'all';
 
 let snapshot: PriceSnapshot, state: PageState, comparison: PriceComparison, priceMap: PriceMap;
 // On a phone the map opens on the places the answer names, which a whole world would show too small; elsewhere on the world.
@@ -42,7 +44,7 @@ function view(): PageView {
 }
 
 // The address is the share link: what is shown, nothing about which list is open.
-const stateFromAddress = (): PageState => ({ ...selectionFromShareLink(snapshot, new URL(location.href)), popUpPlaceCode: null, locationProblem: '' });
+const stateFromAddress = (): PageState => ({ ...selectionFromShareLink(snapshot, new URL(location.href)), popUpPlaceCode: null, locationProblem: '', currencyProblem: '' });
 const chosenPrices = () => [state.productId, state.configurationId, state.visitorPlaceCode, state.comparedPlaceCode, state.displayCurrencyCode, state.pricesIncludeTax].join(' ');
 
 function announce(message: string): void {
@@ -70,7 +72,7 @@ function drawEverything(): void {
 
 function change(changes: Partial<PageState>): void {
   const pricesBefore = chosenPrices();
-  Object.assign(state, changes);
+  Object.assign(state, { currencyProblem: '' }, changes);
   if (state.comparedPlaceCode === state.visitorPlaceCode) state.comparedPlaceCode = null;
   const product = snapshot.products.find(candidate => candidate.productId === state.productId)!;
   if (!product.configurations.some(candidate => candidate.configurationId === state.configurationId)) state.configurationId = product.configurations[0].configurationId;
@@ -83,6 +85,33 @@ function change(changes: Partial<PageState>): void {
   if (pricesChanged && mapArea === 'named-places') showMapArea(true);
   // A new choice of prices is a step Back can undo.
   if (pricesChanged) history.pushState(null, '', shareLinkPath(state));
+}
+
+// Prices come from the server already converted, one currency at a time, and each currency is kept once loaded.
+const pricesByCurrency = new Map<string, Promise<PriceSnapshot>>();
+function pricesIn(currencyCode: string): Promise<PriceSnapshot> {
+  const known = pricesByCurrency.get(currencyCode);
+  if (known) return known;
+  const prices = fileBytes(publicPricesPath(PRICE_SNAPSHOT_PATH, currencyCode)).then(bytes => fromBinary(PriceSnapshotSchema, bytes));
+  pricesByCurrency.set(currencyCode, prices);
+  prices.catch(() => pricesByCurrency.delete(currencyCode));
+  return prices;
+}
+
+// The page keeps its currency until the new prices arrive. When a visitor asks for several in a row, the last one asked for is shown.
+let currencyCodeAskedFor = '';
+async function showPricesIn(currencyCode: string, showThem: () => void): Promise<void> {
+  currencyCodeAskedFor = currencyCode;
+  try {
+    const prices = await pricesIn(currencyCode);
+    if (currencyCodeAskedFor !== currencyCode) return;
+    snapshot = prices;
+  } catch (problem) {
+    console.error(problem);
+    if (currencyCodeAskedFor === currencyCode) change({ currencyProblem: `Prices in ${currencyWords(currencyCode)} did not load.` });
+    return;
+  }
+  showThem();
 }
 
 function openPlacePopUp(placeCode: string): void {
@@ -166,10 +195,10 @@ function listenToControls(): void {
     localStorage.setItem(visitorSawTaxNote, 'yes');
     void element<UiPopoverElement>('#tax-note').api.open({ anchor: element('#tax-switch') });
   });
-  on<string>('#currency-select', 'valuechange', displayCurrencyCode => {
+  on<string>('#currency-select', 'valuechange', displayCurrencyCode => showPricesIn(displayCurrencyCode, () => {
     change({ displayCurrencyCode });
     announce(`Prices in ${currencyWords(displayCurrencyCode)}`);
-  });
+  }));
   for (const purpose of ['visitor', 'compared'] as PlacePickerPurpose[]) {
     const picker = placePicker(answer, purpose);
     picker.itemToLabel = (code: unknown) => (code === 'none' ? 'No comparison' : placeName(snapshot, code as string));
@@ -238,8 +267,10 @@ document.addEventListener('focusin', event => lightUpPlaceOf((event.target as El
 
 addEventListener('popstate', () => {
   closePlacePopUp();
-  state = stateFromAddress();
-  drawEverything();
+  void showPricesIn(displayCurrencyCodeFromShareLink(new URL(location.href)), () => {
+    state = stateFromAddress();
+    drawEverything();
+  });
 });
 
 // The map fills the screen under the bar and the answer, which sit on it; it fits the world, and its key and zoom, into what they leave.
@@ -278,8 +309,8 @@ async function fileBytes(path: string): Promise<Uint8Array> {
 }
 
 try {
-  const [snapshotBytes, mapPlaces] = await Promise.all([fileBytes(PRICE_SNAPSHOT_PATH), fetch(MAP_PLACES_PATH).then(response => response.json())]);
-  snapshot = fromBinary(PriceSnapshotSchema, snapshotBytes);
+  const [prices, mapPlaces] = await Promise.all([pricesIn(displayCurrencyCodeFromShareLink(new URL(location.href))), fetch(MAP_PLACES_PATH).then(response => response.json())]);
+  snapshot = prices;
   state = stateFromAddress();
   comparison = priceComparison(snapshot, state);
   bar.innerHTML = productBarHtml;

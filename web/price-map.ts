@@ -7,7 +7,7 @@ import { feature } from 'topojson-client';
 import { countriesTaxedByStateOrProvince, countryCodeOf, isStateOrProvince, placeName } from '../src/places.ts';
 import { priceColour } from '../src/price-colour.ts';
 import { formatMoney } from '../src/money.ts';
-import { amountInCurrency, hasPrice, placePriceOf, priceWords } from '../src/price-comparison.ts';
+import { hasPrice, placePriceOf, priceWords } from '../src/price-comparison.ts';
 import { countryName } from '../src/territory-prices.ts';
 import { escapeHtml, flagHtml, icons } from './html.ts';
 import '@ui-sdk/web/switch';
@@ -201,7 +201,7 @@ export function createPriceMap(container: HTMLElement, placesTopology: unknown, 
   function drawKey(comparison: PageView['comparison'], displayCurrencyCode: string): void {
     const cheapest = comparison.prices[0], dearest = comparison.prices[comparison.prices.length - 1];
     const stops = Array.from({ length: 9 }, (_, step) => priceColour(cheapest.amountInUsDollars + (dearest.amountInUsDollars - cheapest.amountInUsDollars) * step / 8, cheapest.amountInUsDollars));
-    const amount = (price: typeof cheapest) => formatMoney(amountInCurrency(comparison.snapshot, price, displayCurrencyCode), displayCurrencyCode, { shortenMillions: true });
+    const amount = (price: typeof cheapest) => formatMoney(price.amountInDisplayCurrency, displayCurrencyCode, { shortenMillions: true });
     // Before tax, places whose tax cannot be taken out at one rate join the hatch, so it no longer means only "no price from Apple".
     const noPriceDetail = comparison.selection.pricesIncludeTax ? ' from Apple' : ' before tax';
     container.querySelector('.key-colours')!.innerHTML = `<span class="amount">${amount(cheapest)}</span><span class="key-band" style="background:linear-gradient(90deg,${stops.join(',')})"></span><span class="amount">${amount(dearest)}</span>`

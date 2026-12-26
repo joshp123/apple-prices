@@ -4,16 +4,11 @@ import { productPhotoPixels, productPhotoUrl, type ProductPhoto } from '../src/p
 
 export const escapeHtml = (text: string) => text.replace(/[&<>"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[character]!);
 
-// Filled in by hosting/build.mjs: the address of every flag file, which changes when the file does.
-declare const FLAG_PATHS: Record<string, string>;
-const flagPaths = FLAG_PATHS;
-
-// A state or province is its country's flag with its own flag over the lower right corner.
+// A state or province is its country's flag with its own flag over the lower right corner. The pictures come from the flags stylesheet,
+// which hosting/build.mjs writes from assets/flags with one class for each place: .flag-NL, .flag-US-CA.
 export function flagHtml(placeCode: string, sizeClass = ''): string {
-  const countryFlagPath = flagPaths[countryCodeOf(placeCode)];
-  if (!countryFlagPath) return `<span class="flag flag-unknown ${sizeClass}"></span>`;
-  const cornerFlag = isStateOrProvince(placeCode) ? `<img class="flag-of-state-or-province" src="${flagPaths[placeCode]}" alt="">` : '';
-  return `<span class="flag ${sizeClass}"><img src="${countryFlagPath}" alt="">${cornerFlag}</span>`;
+  const cornerFlag = isStateOrProvince(placeCode) ? `<span class="flag-picture flag-of-state-or-province flag-${placeCode}"></span>` : '';
+  return `<span class="flag ${sizeClass}"><span class="flag-picture flag-${countryCodeOf(placeCode)}"></span>${cornerFlag}</span>`;
 }
 
 // Apple's photo, cropped to the product inside its square canvas.

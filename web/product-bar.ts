@@ -55,8 +55,8 @@ function priceForVisitor({ snapshot, state }: PageView, productId: string, confi
 // US dollars, the visitor's own money, then the most widely held currencies.
 export function currencyCodesOffered({ snapshot, state }: PageView): string[] {
   const visitorCurrencyCode = state.visitorPlaceCode ? (countryToCurrency as Record<string, string>)[countryCodeOf(state.visitorPlaceCode)] : undefined;
-  const hasExchangeRate = (code: string | undefined): code is string => !!code && snapshot.exchangeRates!.rates.some(rate => rate.currencyCode === code);
-  return [...new Set(['USD', visitorCurrencyCode, ...widelyHeldCurrencyCodes].filter(hasExchangeRate))];
+  const isAvailable = (code: string | undefined): code is string => !!code && snapshot.availableDisplayCurrencyCodes.includes(code);
+  return [...new Set(['USD', visitorCurrencyCode, ...widelyHeldCurrencyCodes].filter(isAvailable))];
 }
 
 // Replaces a list's items only when they differ, then shows the chosen one. Setting the value fires no change event.

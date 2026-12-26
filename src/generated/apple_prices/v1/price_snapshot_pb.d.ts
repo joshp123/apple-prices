@@ -11,7 +11,8 @@ import type { Message } from "@bufbuild/protobuf";
 export declare const file_apple_prices_v1_price_snapshot: GenFile;
 
 /**
- * One weekly snapshot of what Apple charges in each of its own online stores.
+ * What Apple charges in each of its own online stores. The private snapshot holds the exchange rates; the public one, which the site
+ * gives browsers and downloads, holds every price converted with them instead (src/public-prices.ts).
  *
  * @generated from message apple_prices.v1.PriceSnapshot
  */
@@ -45,6 +46,18 @@ export declare type PriceSnapshot = Message<"apple_prices.v1.PriceSnapshot"> & {
    * @generated from field: repeated apple_prices.v1.RecyclingFee recycling_fees = 6;
    */
   recyclingFees: RecyclingFee[];
+
+  /**
+   * Public snapshot only: the currency its amounts are converted to beside US dollars, and every currency that can be asked for.
+   *
+   * @generated from field: string display_currency_code = 7;
+   */
+  displayCurrencyCode: string;
+
+  /**
+   * @generated from field: repeated string available_display_currency_codes = 8;
+   */
+  availableDisplayCurrencyCodes: string[];
 };
 
 /**
@@ -417,6 +430,13 @@ export declare type ShelfPrice = Message<"apple_prices.v1.ShelfPrice"> & {
    * @generated from field: string apple_part_number = 5;
    */
   applePartNumber: string;
+
+  /**
+   * Public snapshot only.
+   *
+   * @generated from field: apple_prices.v1.ConvertedAmount converted_price = 6;
+   */
+  convertedPrice?: ConvertedAmount | undefined;
 };
 
 /**
@@ -424,6 +444,27 @@ export declare type ShelfPrice = Message<"apple_prices.v1.ShelfPrice"> & {
  * Use `create(ShelfPriceSchema)` to create a new message.
  */
 export declare const ShelfPriceSchema: GenMessage<ShelfPrice>;
+
+/**
+ * @generated from message apple_prices.v1.ConvertedAmount
+ */
+export declare type ConvertedAmount = Message<"apple_prices.v1.ConvertedAmount"> & {
+  /**
+   * @generated from field: int64 us_dollars_in_hundredths = 1;
+   */
+  usDollarsInHundredths: bigint;
+
+  /**
+   * @generated from field: int64 display_currency_in_hundredths = 2;
+   */
+  displayCurrencyInHundredths: bigint;
+};
+
+/**
+ * Describes the message apple_prices.v1.ConvertedAmount.
+ * Use `create(ConvertedAmountSchema)` to create a new message.
+ */
+export declare const ConvertedAmountSchema: GenMessage<ConvertedAmount>;
 
 /**
  * @generated from message apple_prices.v1.SalesTaxRegion
@@ -529,6 +570,13 @@ export declare type RecyclingFeeAmount = Message<"apple_prices.v1.RecyclingFeeAm
    * @generated from field: int64 fee_in_hundredths = 3;
    */
   feeInHundredths: bigint;
+
+  /**
+   * Public snapshot only.
+   *
+   * @generated from field: apple_prices.v1.ConvertedAmount converted_fee = 4;
+   */
+  convertedFee?: ConvertedAmount | undefined;
 };
 
 /**
@@ -557,6 +605,8 @@ export declare type ExchangeRates = Message<"apple_prices.v1.ExchangeRates"> & {
   publishedAtUnixSeconds: bigint;
 
   /**
+   * Private snapshot only: the source does not allow its rates to be passed on.
+   *
    * @generated from field: repeated apple_prices.v1.CurrencyRate rates = 4;
    */
   rates: CurrencyRate[];

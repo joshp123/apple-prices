@@ -3,7 +3,7 @@ import { PriceSourceKind, type PriceSnapshot, type Product, type ProductConfigur
 import { formatMoney } from './money.ts';
 import { countriesTaxedByStateOrProvince, countryCodeOf, isStateOrProvince, mostPopulousFirst, placeNameAfterIn } from './places.ts';
 import { storageWords } from './spec-words.ts';
-import { cheapestAndMostExpensive, taxesOnSale, territoryPrices, unitsPerUsDollar, type TerritoryPrice } from './territory-prices.ts';
+import { cheapestAndMostExpensive, taxesOnSale, territoryPrices, type TerritoryPrice } from './territory-prices.ts';
 
 export type Selection = {
   productId: string;
@@ -11,6 +11,7 @@ export type Selection = {
   // Not known until the visitor's country arrives, or when it cannot be found.
   visitorPlaceCode: string | null;
   comparedPlaceCode: string | null;
+  // Always the currency the snapshot's prices are converted to.
   displayCurrencyCode: string;
   // Tax included, as you pay to take it home, or before tax.
   pricesIncludeTax: boolean;
@@ -95,17 +96,13 @@ export function canCompareWith(snapshot: PriceSnapshot, product: Product, prices
   return placeCode !== visitorPlaceCode && hasPrice(placePriceOf(snapshot, product, prices, placeCode));
 }
 
-export function amountInCurrency(snapshot: PriceSnapshot, price: TerritoryPrice, currencyCode: string): number {
-  return price.currencyCode === currencyCode ? price.amount : price.amountInUsDollars * unitsPerUsDollar(snapshot, currencyCode);
-}
-
 // The display currency first, then the place's own currency where it differs.
 export type PriceWords = { inDisplayCurrency: string; inLocalCurrency: string };
 
 export function priceWords(comparison: PriceComparison, placePrice: PlacePrice, options?: { shortenMillions?: boolean }): PriceWords | null {
-  const { snapshot, selection: { displayCurrencyCode } } = comparison;
+  const { displayCurrencyCode } = comparison.selection;
   const words = (price: TerritoryPrice): PriceWords => ({
-    inDisplayCurrency: formatMoney(amountInCurrency(snapshot, price, displayCurrencyCode), displayCurrencyCode, options),
+    inDisplayCurrency: formatMoney(price.amountInDisplayCurrency, displayCurrencyCode, options),
     inLocalCurrency: price.currencyCode === displayCurrencyCode ? '' : formatMoney(price.amount, price.currencyCode, options),
   });
   if (placePrice.kind === 'priced') return words(placePrice.price);
@@ -173,8 +170,8 @@ export function differenceFromVisitorWords(comparison: PriceComparison, price: T
   const visitor = comparison.columns.find(column => column.role === 'visitor')?.placePrice;
   if (visitor?.kind !== 'priced' || visitor.price.territoryCode === price.territoryCode) return '';
   if (isSamePrice(price, visitor.price)) return thanWhom ? `Same as ${thanWhom}` : 'Same price';
-  const { snapshot, selection: { displayCurrencyCode } } = comparison;
-  const amount = amountInCurrency(snapshot, price, displayCurrencyCode), visitorAmount = amountInCurrency(snapshot, visitor.price, displayCurrencyCode);
+  const { displayCurrencyCode } = comparison.selection;
+  const amount = price.amountInDisplayCurrency, visitorAmount = visitor.price.amountInDisplayCurrency;
   const bothShownWhole = amount >= 100 && visitorAmount >= 100;
   const difference = bothShownWhole ? Math.round(amount) - Math.round(visitorAmount) : amount - visitorAmount;
   return `${formatMoney(Math.abs(difference), displayCurrencyCode, { shortenMillions: true, alwaysWhole: bothShownWhole })} ${difference < 0 ? 'less' : 'more'}${thanWhom ? ` than ${thanWhom}` : ''}`;

@@ -4,7 +4,17 @@ import { isKnownPlaceCode, placeCodeForCountryCode } from './places.ts';
 import { canCompareWith, type Selection } from './price-comparison.ts';
 import { territoryPrices } from './territory-prices.ts';
 
-export const displayCurrencyCodeUnlessChosen = 'USD';
+const displayCurrencyCodeUnlessChosen = 'USD';
+
+// The currency a link asks for, which decides the snapshot to read the rest of the link with.
+export function displayCurrencyCodeFromShareLink(link: URL): string {
+  return (link.searchParams.get('in') || displayCurrencyCodeUnlessChosen).toUpperCase();
+}
+
+// The prices in one currency, asked for as a share link asks: nothing said means US dollars.
+export function publicPricesPath(pathOfPrices: string, currencyCode: string): string {
+  return currencyCode === displayCurrencyCodeUnlessChosen ? pathOfPrices : `${pathOfPrices}?${new URLSearchParams({ in: currencyCode })}`;
+}
 
 function query(selection: Selection): string {
   const parameters = new URLSearchParams();
@@ -29,7 +39,7 @@ export function postPicturePath(selection: Selection): string {
   return `/post-picture/${selection.productId}/${selection.configurationId}.png${query(selection)}`;
 }
 
-// Reads a share link, or a share card's address. Anything the snapshot does not know falls back to the first product, its base model, no place and US dollars.
+// Reads a share link, or a share card's address. Anything the snapshot does not know falls back to the first product, its base model and no place; the currency is the snapshot's.
 export function selectionFromShareLink(snapshot: PriceSnapshot, link: URL): Selection {
   const [productId, configurationId] = link.pathname.replace(/^\/(share-card|post-picture)/, '').replace(/\.png$/, '').split('/').filter(Boolean).map(decodeURIComponent);
   const product = snapshot.products.find(candidate => candidate.productId === productId) ?? snapshot.products[0];
@@ -39,7 +49,6 @@ export function selectionFromShareLink(snapshot: PriceSnapshot, link: URL): Sele
     return isKnownPlaceCode(snapshot, placeCode) ? placeCode : null;
   };
   const visitorPlaceCode = placeCodeIn('me'), comparedPlaceCode = placeCodeIn('vs');
-  const displayCurrencyCode = (link.searchParams.get('in') ?? '').toUpperCase();
   const pricesIncludeTax = link.searchParams.get('tax') !== 'before';
   const prices = territoryPrices(snapshot, product.productId, configuration.configurationId, pricesIncludeTax);
   return {
@@ -47,7 +56,7 @@ export function selectionFromShareLink(snapshot: PriceSnapshot, link: URL): Sele
     configurationId: configuration.configurationId,
     visitorPlaceCode,
     comparedPlaceCode: comparedPlaceCode && canCompareWith(snapshot, product, prices, visitorPlaceCode, comparedPlaceCode) ? comparedPlaceCode : null,
-    displayCurrencyCode: snapshot.exchangeRates!.rates.some(rate => rate.currencyCode === displayCurrencyCode) ? displayCurrencyCode : displayCurrencyCodeUnlessChosen,
+    displayCurrencyCode: snapshot.displayCurrencyCode,
     pricesIncludeTax,
   };
 }

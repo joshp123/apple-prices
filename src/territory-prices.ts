@@ -1,4 +1,4 @@
-import { PriceSourceKind, TaxBase, type ConsumptionTax, type PriceSnapshot, type Product, type SalesTaxRegion, type TaxOnSale } from './generated/apple_prices/v1/price_snapshot_pb.js';
+import { PriceSourceKind, TaxBase, type ConsumptionTax, type PriceSnapshot, type Product, type RecyclingFeeAmount, type SalesTaxRegion, type ShelfPrice, type TaxOnSale } from './generated/apple_prices/v1/price_snapshot_pb.js';
 
 // A territory is a country Apple prices, or a US state or Canadian province, where Apple adds tax at checkout. Its amount is what you pay
 // to take the product home, or, before tax, that less the consumption tax in a shelf price or the sales tax added at checkout.
@@ -16,8 +16,10 @@ export type TerritoryPrice = {
   includesTax: boolean;
   // The taxes taken out of a shelf price that includes them, for a price before tax; empty where there are none, as in Hong Kong.
   taxesTakenOut: TaxOnSale[];
+  // In the currency of Apple's store there, in US dollars, and in the currency the page shows.
   amount: number;
   amountInUsDollars: number;
+  amountInDisplayCurrency: number;
   applePageUrl: string;
 };
 
@@ -28,17 +30,18 @@ export function countryName(countryCode: string): string {
   return everydayCountryNames[countryCode] ?? countryNames.of(countryCode) ?? countryCode;
 }
 
-export function unitsPerUsDollar(snapshot: PriceSnapshot, currencyCode: string): number {
-  const rate = snapshot.exchangeRates?.rates.find(rate => rate.currencyCode === currencyCode)?.unitsPerUsDollar;
-  if (!rate) throw new Error(`No exchange rate for ${currencyCode}`);
-  return rate;
-}
-
-export function convertCurrency(snapshot: PriceSnapshot, amount: number, fromCurrencyCode: string, toCurrencyCode: string): number {
-  return amount / unitsPerUsDollar(snapshot, fromCurrencyCode) * unitsPerUsDollar(snapshot, toCurrencyCode);
-}
-
+const fromHundredths = (hundredths: bigint) => Number(hundredths) / 100;
 const roundToCents = (amount: number) => Math.round(amount * 100) / 100;
+
+// Taxes and fees fall on a price the same way in every currency, so each currency's amount comes from Apple's price in that currency.
+function amountsInEachCurrency(shelfPrice: ShelfPrice, fee: RecyclingFeeAmount | undefined, amountToPay: (shelfPrice: number, recyclingFee: number) => number) {
+  const inOneCurrency = (price: bigint, feeAmount: bigint | undefined) => roundToCents(amountToPay(fromHundredths(price), fromHundredths(feeAmount ?? 0n)));
+  return {
+    amount: inOneCurrency(shelfPrice.priceInHundredths, fee?.feeInHundredths),
+    amountInUsDollars: inOneCurrency(shelfPrice.convertedPrice!.usDollarsInHundredths, fee?.convertedFee!.usDollarsInHundredths),
+    amountInDisplayCurrency: inOneCurrency(shelfPrice.convertedPrice!.displayCurrencyInHundredths, fee?.convertedFee!.displayCurrencyInHundredths),
+  };
+}
 
 // Before tax, a territory whose taxes on this kind of product could not be confirmed has no price.
 // California's recycling fee stays in a price before tax: it is a fee on the device, not a tax.
@@ -58,35 +61,34 @@ function priceBeforeTaxes(price: number, taxes: TaxOnSale[]): number {
   return (price / added - price * shareOfPrice) * (1 - shareOfRevenue);
 }
 
+// Takes the public snapshot, whose prices are already converted.
 export function territoryPrices(snapshot: PriceSnapshot, productId: string, configurationId: string, includesTax = true): TerritoryPrice[] {
   const prices: TerritoryPrice[] = [], product = snapshot.products.find(candidate => candidate.productId === productId)!;
   for (const store of snapshot.appleStores) {
     const shelfPriceEntry = store.shelfPrices.find(price => price.productId === productId && price.configurationId === configurationId);
     if (!shelfPriceEntry) continue;
-    const shelfPrice = Number(shelfPriceEntry.priceInHundredths) / 100;
-    const rate = unitsPerUsDollar(snapshot, store.currencyCode);
+    const shelfPrice = fromHundredths(shelfPriceEntry.priceInHundredths);
     const common = { currencyCode: store.currencyCode, priceSourceKind: store.priceSourceKind, shelfPrice, shelfPriceIncludesSalesTax: store.shelfPriceIncludesSalesTax, applePageUrl: shelfPriceEntry.sourcePageUrl, includesTax };
     const regions = snapshot.salesTaxRegions.filter(region => region.appleStoreId === store.appleStoreId);
     if (store.shelfPriceIncludesSalesTax || !regions.length) {
       const taxes = includesTax || !store.shelfPriceIncludesSalesTax ? { taxes: [] } : taxesOnSale(store.consumptionTax, product);
       if (!('taxes' in taxes)) continue;
-      const amount = taxes.taxes.length ? roundToCents(priceBeforeTaxes(shelfPrice, taxes.taxes)) : shelfPrice;
       prices.push({
         ...common, territoryCode: store.countryCode, territoryName: countryName(store.countryCode), additionalSalesTaxPercent: 0, recyclingFee: 0, recyclingFeeName: '',
-        taxesTakenOut: taxes.taxes, amount, amountInUsDollars: amount / rate,
+        taxesTakenOut: taxes.taxes, ...amountsInEachCurrency(shelfPriceEntry, undefined, price => priceBeforeTaxes(price, taxes.taxes)),
       });
       continue;
     }
     for (const region of regions) {
       const fee = snapshot.recyclingFees.find(fee => fee.regionCode === region.regionCode);
       const feeAmount = fee?.amounts.find(amount => amount.productId === productId && amount.configurationId === configurationId);
-      const recyclingFee = feeAmount ? Number(feeAmount.feeInHundredths) / 100 : 0;
+      const recyclingFee = feeAmount ? fromHundredths(feeAmount.feeInHundredths) : 0;
       // Recycling fees are not taxed.
       const salesTaxPercent = includesTax ? region.salesTaxPercent : 0;
-      const amount = roundToCents(shelfPrice * (1 + salesTaxPercent / 100) + recyclingFee);
       prices.push({
         ...common, territoryCode: region.regionCode, territoryName: region.regionName, additionalSalesTaxPercent: salesTaxPercent, salesTaxRegion: region,
-        recyclingFee, recyclingFeeName: recyclingFee ? fee!.feeName : '', taxesTakenOut: [], amount, amountInUsDollars: amount / rate,
+        recyclingFee, recyclingFeeName: recyclingFee ? fee!.feeName : '', taxesTakenOut: [],
+        ...amountsInEachCurrency(shelfPriceEntry, feeAmount, (price, recyclingFee) => price * (1 + salesTaxPercent / 100) + recyclingFee),
       });
     }
   }

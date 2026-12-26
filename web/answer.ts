@@ -58,7 +58,7 @@ function noticeHtml({ snapshot, state, comparison, openerPlaceCode }: PageView):
     parts.push(textAction('open-visitor-place', stateOrProvinceWords(visitor.placeCode).chooseYours), useMyLocation);
   } else if (visitor.placePrice.kind !== 'priced') parts.push(escapeHtml(unpricedSentence(comparison, visitor.placePrice, visitor.placeCode)));
   if (openerPlaceCode) parts.push(`This link shows ${escapeHtml(placeNameAfterIn(snapshot, visitor!.placeCode))}.`, textAction('see-price-where-opened', `See the price in ${escapeHtml(placeNameAfterIn(snapshot, openerPlaceCode))}`));
-  if (state.locationProblem) parts.push(`<span class="note-problem">${escapeHtml(state.locationProblem)}</span>`);
+  for (const problem of [state.locationProblem, state.currencyProblem]) if (problem) parts.push(`<span class="note-problem">${escapeHtml(problem)}</span>`);
   return parts.map(part => `<span class="notice-part">${part}</span>`).join('');
 }
 

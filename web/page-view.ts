@@ -1,4 +1,4 @@
-// What every part of the page draws from: the snapshot, what the visitor has chosen, and the prices that follow from it.
+// What every part of the page draws from: the prices in one currency, what the visitor has chosen, and the prices that follow from it.
 import type { PriceSnapshot } from '../src/generated/apple_prices/v1/price_snapshot_pb.js';
 import type { ComparisonRole, PriceComparison, Selection } from '../src/price-comparison.ts';
 
@@ -9,6 +9,7 @@ export type PageState = Selection & {
   // The place whose pop-up is open on the map.
   popUpPlaceCode: string | null;
   locationProblem: string;
+  currencyProblem: string;
 };
 
 export type PageView = {
