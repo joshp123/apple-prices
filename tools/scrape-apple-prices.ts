@@ -88,12 +88,12 @@ async function scrapeMacStandardConfigurations(store: AppleOnlineStore, product:
   await forEachWithConcurrency(configurationPaths, 2, async path => {
     const url = `${store.storeUrl}/${path}`;
     const records = await readApplePageCached(url, page => {
-      if (page.httpStatus !== 200) return [];
+      if (page.httpStatus !== 200 || !isProductPageServed(page, product.shopPath + '/')) return [];
       const records = readApplePriceRecords(page.html);
       if (!records.length) throw new Error(`${url} has no price record`);
       return records;
     });
-    if (!records.length) warnings.push(`${store.appleStoreId} ${product.productId}: Apple's link ${url} answers 404`);
+    if (!records.length) warnings.push(`${store.appleStoreId} ${product.productId}: Apple's link ${url} has no configuration`);
     for (const record of records) {
       if (record.currencyCode && record.currencyCode !== store.currencyCode) throw new Error(`${url} is priced in ${record.currencyCode}, expected ${store.currencyCode}`);
       const prefix = appleModelPartNumberPrefix(record.partNumber);
