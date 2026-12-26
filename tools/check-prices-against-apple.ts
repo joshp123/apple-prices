@@ -1,13 +1,12 @@
-import { fromBinary } from '@bufbuild/protobuf';
-import { readFile } from 'node:fs/promises';
-import { PriceSnapshotSchema, PriceSourceKind } from '../src/generated/apple_prices/v1/price_snapshot_pb.js';
+import { readSnapshot } from './price-files.ts';
+import { PriceSourceKind } from '../src/generated/apple_prices/v1/price_snapshot_pb.js';
 import { fetchApplePage, forEachWithConcurrency, readApplePriceRecords } from './apple-store-page.ts';
 
 // Checks a random sample of the snapshot against a different Apple page from the one it was scraped from:
 // the store's own page for that part number. The part number, currency and price must all match, and the storage too
 // where Apple's product name states it.
 const pricesToCheckPerStore = Number(process.argv[2] ?? 3);
-const snapshot = fromBinary(PriceSnapshotSchema, await readFile(new URL('../data/price-snapshot.binpb', import.meta.url)));
+const snapshot = await readSnapshot();
 const specsByConfiguration = new Map(snapshot.products.flatMap(product => product.configurations.map(configuration => [`${product.productId} ${configuration.configurationId}`, configuration.specs])));
 
 const samples = snapshot.appleStores.filter(store => store.priceSourceKind === PriceSourceKind.APPLE_ONLINE_STORE).flatMap(store =>

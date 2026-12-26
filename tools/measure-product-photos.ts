@@ -3,9 +3,9 @@
 // Also writes assets/product-photos/: each photo small, on the share card's paper colour, because the Worker that draws the card
 // cannot count on Apple's image server answering it.
 import { Resvg, initWasm } from '@resvg/resvg-wasm';
-import { fromBinary } from '@bufbuild/protobuf';
+import { readSnapshot } from './price-files.ts';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { PriceSnapshotSchema, type ProductSpecs } from '../src/generated/apple_prices/v1/price_snapshot_pb.js';
+import { type ProductSpecs } from '../src/generated/apple_prices/v1/price_snapshot_pb.js';
 import { appleImageServer, productPhotoPixels, shareCardPaperColour, shareCardPhotoPixels, type ProductPhoto, type ProductPhotos } from '../src/product-photos.ts';
 
 type PhotoForSpecs = { whenSpecs: Partial<ProductSpecs>; imageName: string };
@@ -74,7 +74,7 @@ async function measurePhoto(imageName: string): Promise<ProductPhoto> {
   return { imageName, productBox: [left, top, right, bottom], onOpaqueBackdrop };
 }
 
-const snapshot = fromBinary(PriceSnapshotSchema, await readFile('data/price-snapshot.binpb'));
+const snapshot = await readSnapshot();
 const productPhotos: ProductPhotos = {};
 for (const product of snapshot.products) {
   const usualPhoto = await measuredPhoto(betterProductPhotoNames[product.productId] ?? product.appleImageUrl.split('/is/')[1]);

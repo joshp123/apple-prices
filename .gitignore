@@ -7,3 +7,5 @@ devenv.local.nix
 .direnv/
 /dist/
 /cache/
+
+data/latest.binpb

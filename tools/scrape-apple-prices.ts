@@ -1,5 +1,6 @@
-import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readSnapshot, snapshotFile } from './price-files.ts';
+import { create, toBinary } from '@bufbuild/protobuf';
+import { mkdir, writeFile } from 'node:fs/promises';
 import {
   AppleStoreSchema, CurrencyRateSchema, ExchangeRatesSchema, PriceSnapshotSchema, PriceSourceKind, ProductConfigurationSchema,
   ProductSchema, RecyclingFeeAmountSchema, RecyclingFeeSchema, SalesTaxRegionSchema, ShelfPriceSchema, type PriceSnapshot, type ProductSpecs,
@@ -13,8 +14,6 @@ import { appleOnlineStores, appleStoresAddingSalesTaxAtCheckout, type AppleOnlin
 import { consumptionTaxOf } from './consumption-tax-rates.ts';
 import { configurationIdFromSpecs, specsFromLocalisedMacProductName, specsFromMacProductName, specsFromVariantDimensions } from './product-specs.ts';
 import { canadaCombinedSalesTaxPercent, canadaSalesTaxSource, unitedStatesCombinedSalesTaxPercent, unitedStatesSalesTaxSource, type SalesTaxSource } from './sales-tax-rates.ts';
-
-const snapshotFile = new URL('../data/price-snapshot.binpb', import.meta.url);
 
 type ScrapedShelfPrice = { productId: string; configurationId: string; specs: ProductSpecs; price: number; sourcePageUrl: string; applePartNumber: string };
 // notSold means Apple's store answered that it has no such product; an empty price list alone proves nothing.
@@ -208,8 +207,8 @@ async function fetchExchangeRates() {
   const response = await (await fetch(sourceUrl)).json();
   if (response.result !== 'success') throw new Error(`Exchange rates unavailable: ${JSON.stringify(response).slice(0, 200)}`);
   return create(ExchangeRatesSchema, {
-    sourceName: 'ExchangeRate-API open access rates',
-    sourceUrl,
+    sourceName: 'Rates By Exchange Rate API',
+    sourceUrl: 'https://www.exchangerate-api.com',
     publishedAtUnixSeconds: BigInt(response.time_last_update_unix),
     rates: Object.entries(response.rates as Record<string, number>).map(([currencyCode, unitsPerUsDollar]) => create(CurrencyRateSchema, { currencyCode, unitsPerUsDollar })),
   });
@@ -222,15 +221,14 @@ function salesTaxRegions(appleStoreId: string, ratesByRegion: Record<string, [st
 
 type StoreResult = { store: AppleOnlineStore; priceSourceKind: PriceSourceKind; prices: ScrapedShelfPrice[]; productIdsNotSold: string[] };
 
-function problemsComparedWithPreviousSnapshot(previousSnapshot: PriceSnapshot | null, results: StoreResult[]): string[] {
+function problemsComparedWithPreviousSnapshot(previousSnapshot: PriceSnapshot, results: StoreResult[]): string[] {
   const problems: string[] = [];
-  for (const previousStore of previousSnapshot?.appleStores ?? []) {
+  for (const previousStore of previousSnapshot.appleStores) {
     const result = results.find(result => result.store.appleStoreId === previousStore.appleStoreId);
     const configurationsNow = new Set(result?.prices.map(price => `${price.productId} ${price.configurationId}`));
     for (const previousPrice of previousStore.shelfPrices) {
       const stillInCatalogue = catalogueProducts.some(product => product.productId === previousPrice.productId);
-      const confirmedNotSold = result?.productIdsNotSold.includes(previousPrice.productId);
-      if (configurationsNow.has(`${previousPrice.productId} ${previousPrice.configurationId}`) || !stillInCatalogue || confirmedNotSold) continue;
+      if (configurationsNow.has(`${previousPrice.productId} ${previousPrice.configurationId}`) || !stillInCatalogue) continue;
       problems.push(`${previousStore.appleStoreId} ${previousPrice.productId} ${previousPrice.configurationId} had a price last time and has none now`);
     }
   }
@@ -240,6 +238,20 @@ function problemsComparedWithPreviousSnapshot(previousSnapshot: PriceSnapshot | 
 async function main() {
   const exchangeRates = await fetchExchangeRates();
   const unitsPerUsDollar = new Map(exchangeRates.rates.map(rate => [rate.currencyCode, rate.unitsPerUsDollar]));
+  const previousSnapshot = await readSnapshot();
+  if (exchangeRates.publishedAtUnixSeconds < (previousSnapshot.exchangeRates?.publishedAtUnixSeconds ?? 0n)
+      || Date.now() - Number(exchangeRates.publishedAtUnixSeconds) * 1000 > 48 * 3600_000) throw new Error('Stale exchange rates');
+  for (const { currencyCode } of previousSnapshot.appleStores) {
+    const rate = unitsPerUsDollar.get(currencyCode);
+    if (!rate || !Number.isFinite(rate) || rate < 0) throw new Error('Invalid rate for ' + currencyCode);
+  }
+  await mkdir('data', { recursive: true });
+  if (process.argv.includes('--rates-only')) {
+    previousSnapshot.exchangeRates = exchangeRates;
+    await writeFile(snapshotFile, toBinary(PriceSnapshotSchema, previousSnapshot));
+    console.log('Updated exchange rates:', new Date(Number(exchangeRates.publishedAtUnixSeconds) * 1000).toISOString());
+    return;
+  }
   const productImageUrls = await checkedProductImageUrls();
 
   const results: StoreResult[] = [];
@@ -279,7 +291,7 @@ async function main() {
       if (ratioToUs < 0.6 || ratioToUs > 3) problems.push(`${store.appleStoreId} ${price.productId} ${price.configurationId}: ${price.price} ${store.currencyCode} is ${ratioToUs.toFixed(2)}x the US price`);
     }
   }
-  const previousSnapshot = await readFile(snapshotFile).then(bytes => fromBinary(PriceSnapshotSchema, bytes), () => null);
+
   const disappearances = problemsComparedWithPreviousSnapshot(previousSnapshot, results);
   if (process.argv.includes('--accept-missing-prices')) warnings.push(...disappearances);
   else problems.push(...disappearances.map(problem => `${problem} (Apple may be throttling: rerun, or pass --accept-missing-prices once you have checked Apple's page)`));
@@ -342,7 +354,7 @@ async function main() {
 
   await writeFile(snapshotFile, toBinary(PriceSnapshotSchema, snapshot));
   const priceCount = snapshot.appleStores.reduce((total, store) => total + store.shelfPrices.length, 0);
-  console.error(`Wrote ${snapshotFile.pathname}: ${snapshot.products.length} products, ${snapshot.appleStores.length} price sources, ${priceCount} prices`);
+  console.error(`Wrote ${snapshotFile}: ${snapshot.products.length} products, ${snapshot.appleStores.length} price sources, ${priceCount} prices`);
 }
 
 await main();

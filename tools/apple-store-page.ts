@@ -1,8 +1,9 @@
+import { join } from 'node:path';
+import { cacheDirectory } from './price-files.ts';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 
 const browserUserAgent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Safari/605.1.15';
-const cacheDirectory = new URL('../cache/', import.meta.url);
 const cacheLifetimeMilliseconds = 12 * 60 * 60 * 1000;
 
 export type FetchedApplePage = { requestedUrl: string; finalUrl: string; httpStatus: number; html: string };
@@ -43,7 +44,7 @@ export async function fetchApplePageConfirmingAbsence(url: string, shopPath: str
 
 // Keeps what was read from each page, not the page, so reruns during development are fast. Absences are never cached.
 export async function readApplePageCached<Result>(url: string, readPage: (page: FetchedApplePage) => Result, fetchPage: () => Promise<FetchedApplePage> = () => fetchApplePage(url)): Promise<Result> {
-  const cacheFile = new URL(createHash('sha256').update(url).digest('hex').slice(0, 32) + '.json', cacheDirectory);
+  const cacheFile = join(cacheDirectory, createHash('sha256').update(url).digest('hex').slice(0, 32) + '.json');
   try {
     const cached = JSON.parse(await readFile(cacheFile, 'utf8'));
     if (Date.now() - cached.savedAtMilliseconds < cacheLifetimeMilliseconds) return cached.result;

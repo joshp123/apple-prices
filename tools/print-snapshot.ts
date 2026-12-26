@@ -1,8 +1,6 @@
-import { fromBinary } from '@bufbuild/protobuf';
-import { readFile } from 'node:fs/promises';
-import { PriceSnapshotSchema } from '../src/generated/apple_prices/v1/price_snapshot_pb.js';
+import { readSnapshot } from './price-files.ts';
 
-const snapshot = fromBinary(PriceSnapshotSchema, await readFile(new URL('../data/price-snapshot.binpb', import.meta.url)));
+const snapshot = await readSnapshot();
 const productIdToShow = process.argv[2];
 
 if (!productIdToShow) {
